@@ -1,0 +1,186 @@
+package com.namazasistan
+
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.provider.ContactsContract
+import android.telephony.SmsManager
+import android.telephony.TelephonyManager
+import java.time.LocalDateTime
+
+/**
+ * Gelen aramayı izler. Arama belirlenen süre (varsayılan ~14 sn, yani yaklaşık
+ * 3. çalış) boyunca cevaplanmazsa ve namaz penceresindeyse arayana SMS atar.
+ */
+class CallMonitorService : Service() {
+
+    private val handler = Handler(Looper.getMainLooper())
+    private var pending: Runnable? = null
+    private var lastNumber: String? = null
+
+    private val receiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            if (i.action != TelephonyManager.ACTION_PHONE_STATE_CHANGED) return
+            val num = i.getStringExtra(TelephonyManager.EXTRA_INCOMING_NUMBER)
+            when (i.getStringExtra(TelephonyManager.EXTRA_STATE)) {
+                TelephonyManager.EXTRA_STATE_RINGING -> {
+                    // Numara bazen ikinci yayında gelir; son bilineni sakla
+                    if (!num.isNullOrBlank()) lastNumber = num
+                    if (pending == null) schedule()
+                }
+                TelephonyManager.EXTRA_STATE_OFFHOOK -> cancel()   // cevaplandı
+                TelephonyManager.EXTRA_STATE_IDLE -> {             // kapandı / reddedildi
+                    cancel()
+                    lastNumber = null
+                }
+            }
+        }
+    }
+
+    private fun schedule() {
+        val ringSec = Prefs.sp(this).getInt("ring", 14)
+        val r = Runnable {
+            pending = null
+            val number = lastNumber
+            Thread { handleMissed(number) }.start()
+        }
+        pending = r
+        handler.postDelayed(r, ringSec * 1000L)
+    }
+
+    private fun cancel() {
+        pending?.let { handler.removeCallbacks(it) }
+        pending = null
+    }
+
+    private fun handleMissed(number: String?) {
+        val ctx = this
+        val sp = Prefs.sp(ctx)
+        if (!sp.getBoolean("enabled", false)) return
+
+        // Vakitler önbellekte yoksa şimdi çek
+        if (PrayerTimes.cached(ctx) == null) {
+            Loc.update(ctx)
+            PrayerTimes.fetch(ctx)
+        }
+        val now = LocalDateTime.now()
+        val (prayer, end) = PrayerTimes.activeWindow(ctx, now) ?: return  // namazda değil
+
+        if (number.isNullOrBlank()) {
+            Prefs.log(ctx, "Numara alınamadı (Arama kaydı izni verildi mi?)")
+            return
+        }
+        if (sp.getString("mode", "all") == "contacts" && !isContact(number)) {
+            Prefs.log(ctx, "$number rehberde yok, SMS atılmadı")
+            return
+        }
+
+        // Aynı numaraya tekrar tekrar SMS atma
+        val key = "last_" + number.filter { it.isDigit() }.takeLast(10)
+        val cooldownMs = sp.getInt("cooldown", 30) * 60_000L
+        val nowMs = System.currentTimeMillis()
+        if (nowMs - sp.getLong(key, 0L) < cooldownMs) {
+            Prefs.log(ctx, "$number'a kısa süre önce SMS atıldı, atlandı")
+            return
+        }
+
+        if (checkSelfPermission(Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) {
+            Prefs.log(ctx, "SMS izni yok")
+            return
+        }
+
+        val template = sp.getString("template", Prefs.DEFAULT_TEMPLATE)
+            ?.takeIf { it.isNotBlank() } ?: Prefs.DEFAULT_TEMPLATE
+        val text = template.replace("{dk}", PrayerTimes.minutesLeft(now, end).toString())
+
+        try {
+            val sms = if (Build.VERSION.SDK_INT >= 31)
+                getSystemService(SmsManager::class.java)
+            else
+                @Suppress("DEPRECATION") SmsManager.getDefault()
+            val parts = sms.divideMessage(text)
+            sms.sendMultipartTextMessage(number, null, parts, null, null)
+            sp.edit().putLong(key, nowMs).apply()
+            Prefs.log(ctx, "${PrayerTimes.TR[prayer]} namazı: $number'a SMS gönderildi")
+        } catch (e: Exception) {
+            Prefs.log(ctx, "SMS gönderilemedi: ${e.javaClass.simpleName}")
+        }
+    }
+
+    private fun isContact(number: String): Boolean {
+        if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED)
+            return false
+        val uri = Uri.withAppendedPath(
+            ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number)
+        )
+        return try {
+            contentResolver.query(uri, arrayOf(ContactsContract.PhoneLookup._ID), null, null, null)
+                ?.use { it.count > 0 } ?: false
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(
+            NotificationChannel("izleme", "Arama izleme", NotificationManager.IMPORTANCE_LOW)
+        )
+        val n = Notification.Builder(this, "izleme")
+            .setContentTitle("Namaz Asistanı çalışıyor")
+            .setContentText("Namaz vaktinde cevapsız aramalara SMS gönderilecek")
+            .setSmallIcon(android.R.drawable.sym_action_call)
+            .setOngoing(true)
+            .build()
+        if (Build.VERSION.SDK_INT >= 34) {
+            startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        } else {
+            startForeground(1, n)
+        }
+
+        val filter = IntentFilter(TelephonyManager.ACTION_PHONE_STATE_CHANGED)
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
+        } else {
+            registerReceiver(receiver, filter)
+        }
+
+        refreshTimesPeriodically()
+    }
+
+    /** Konum + vakitleri açılışta ve her 3 saatte bir tazele (gün değişimini de yakalar). */
+    private fun refreshTimesPeriodically() {
+        Thread {
+            Loc.update(this)
+            PrayerTimes.fetch(this)
+        }.start()
+        handler.postDelayed({ refreshTimesPeriodically() }, 3 * 60 * 60 * 1000L)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = START_STICKY
+
+    override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null)
+        try {
+            unregisterReceiver(receiver)
+        } catch (_: Exception) {
+        }
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+}
