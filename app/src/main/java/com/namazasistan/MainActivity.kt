@@ -3,6 +3,7 @@ package com.namazasistan
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -109,6 +110,19 @@ class MainActivity : Activity() {
                 startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
             }
         })
+        if (Build.VERSION.SDK_INT >= 31) {
+            root.addView(Button(this).apply {
+                text = "Tam zamanlı alarm izni (vakit bildirimi tam saatinde çıksın)"
+                setOnClickListener {
+                    startActivity(
+                        Intent(
+                            Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                            Uri.parse("package:$packageName")
+                        )
+                    )
+                }
+            })
+        }
         root.addView(Button(this).apply {
             text = "3) Kaydet ve başlat"
             setOnClickListener { save() }
@@ -162,6 +176,12 @@ class MainActivity : Activity() {
             stopService(svc)
             Toast.makeText(this, "Kaydedildi, asistan kapalı", Toast.LENGTH_SHORT).show()
         }
+        // Vakit bildirimi ve alarmı yeni ayarlara göre güncelle
+        Thread {
+            if (swEnabled.isChecked && PrayerTimes.cached(this) == null) PrayerTimes.fetch(this)
+            PrayerScheduler.showIfActive(this)
+            PrayerScheduler.scheduleNext(this)
+        }.start()
         refreshInfo()
     }
 

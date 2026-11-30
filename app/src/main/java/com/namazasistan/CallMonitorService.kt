@@ -143,7 +143,7 @@ class CallMonitorService : Service() {
         val n = Notification.Builder(this, "izleme")
             .setContentTitle("Namaz Asistanı çalışıyor")
             .setContentText("Namaz vaktinde cevapsız aramalara SMS gönderilecek")
-            .setSmallIcon(android.R.drawable.sym_action_call)
+            .setSmallIcon(R.drawable.ic_stat_dome)
             .setOngoing(true)
             .build()
         if (Build.VERSION.SDK_INT >= 34) {
@@ -167,6 +167,12 @@ class CallMonitorService : Service() {
         Thread {
             Loc.update(this)
             PrayerTimes.fetch(this)
+            // Akşam saatlerinde yarının vakitlerini de al (yatsıdan sonraki alarm için)
+            if (LocalDateTime.now().hour >= 18) {
+                PrayerTimes.fetch(this, date = java.time.LocalDate.now().plusDays(1))
+            }
+            PrayerScheduler.showIfActive(this)
+            PrayerScheduler.scheduleNext(this)
         }.start()
         handler.postDelayed({ refreshTimesPeriodically() }, 3 * 60 * 60 * 1000L)
     }

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Bildirim çubuğu için tek renkli kubbe -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M4,15 C4,9 8,6 12,6 C16,6 20,9 20,15 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M3,16 H21 V19 H3 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M11.4,2.5 H12.6 V6 H11.4 Z" />
+</vector>

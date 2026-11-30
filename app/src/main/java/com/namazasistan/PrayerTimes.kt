@@ -37,10 +37,14 @@ object PrayerTimes {
     }
 
     /** Ağ işlemi yapar; ana iş parçacığında çağırmayın. */
-    fun fetch(ctx: Context, force: Boolean = false): Map<String, LocalTime>? {
-        if (!force) cached(ctx)?.let { return it }
+    fun fetch(
+        ctx: Context,
+        force: Boolean = false,
+        date: LocalDate = LocalDate.now()
+    ): Map<String, LocalTime>? {
+        if (!force) cached(ctx, date)?.let { return it }
         val (lat, lng) = Loc.get(ctx)
-        val d = LocalDate.now()
+        val d = date
         val day = String.format(Locale.US, "%02d-%02d-%d", d.dayOfMonth, d.monthValue, d.year)
         val url = URL("https://api.aladhan.com/v1/timings/$day?latitude=$lat&longitude=$lng&method=13")
         return try {
@@ -53,7 +57,9 @@ object PrayerTimes {
             val map = KEYS.associateWith { LocalTime.parse(timings.getString(it).take(5)) }
             val sp = Prefs.sp(ctx)
             val ed = sp.edit()
-            sp.all.keys.filter { it.startsWith("times_") }.forEach { ed.remove(it) }
+            // Geçmiş günlerin önbelleğini temizle (bugün ve yarın kalır)
+            val todayKey = "times_${LocalDate.now()}"
+            sp.all.keys.filter { it.startsWith("times_") && it < todayKey }.forEach { ed.remove(it) }
             ed.putString("times_$d", map.entries.joinToString(",") { "${it.key}=${it.value}" })
             ed.apply()
             map

@@ -14,6 +14,8 @@ Namaz vaktinde gelen ve cevaplanmayan aramalara otomatik SMS gönderen Android u
 - Namaz süresi, vakitten kaç dk sonra başlayacağı, SMS gecikmesi (3. çalış ≈ 14 sn) ayarlanabilir
 - Düzenlenebilir mesaj metni, `{dk}` yerine namazın bitmesine kalan dakika yazılır
 - Aynı numaraya tekrar tekrar SMS atmayı önleyen bekleme süresi (varsayılan 30 dk)
+- Namaz vakti girince bildirim çıkar ("Öğle namazı vakti girdi, 13:15'e kadar..."), süre bitince kendiliğinden kalkar, bir sonraki vakitte yeniden çıkar
+- Uygulama ikonu: yeşil kubbe
 - Telefon yeniden başlayınca otomatik devam eder
 
 ## Kurulum (bilgisayarsız, sadece telefonla)
@@ -36,6 +38,7 @@ Android Studio ile açmak isterseniz klasörü olduğu gibi açıp **Run** demen
 - Arayan numara için `READ_CALL_LOG` izni gerekir. Numara gizliyse SMS atılamaz.
 - SMS ücretleri operatör tarifenize göre yansır.
 - Uygulama Google Play politikaları nedeniyle (SMS ve arama kaydı izinleri) mağazaya uygun değildir; APK olarak kişisel kullanım içindir.
+- Vakit bildirimi tam saatinde çıksın diye uygulamadaki "Tam zamanlı alarm izni" düğmesinden izin verin. Verilmezse bildirim birkaç dakika geç çıkabilir.
 - Konum hiç alınamazsa İstanbul varsayılan kullanılır. "Konum ve namaz vakitlerini yenile" düğmesiyle güncelleyin. Şehir değiştirdiğinizde de aynı düğmeyi kullanın.
 - Namaz sırasında çağrıyı kendiniz reddederseniz veya cevaplarsanız SMS gönderilmez.
 
@@ -46,6 +49,8 @@ app/src/main/java/com/namazasistan/
   MainActivity.kt        Ayarlar ekranı
   CallMonitorService.kt  Arama izleme, kural kontrolü, SMS gönderme
   PrayerTimes.kt         Vakit çekme, önbellek, namaz penceresi hesabı
+  PrayerScheduler.kt     Vakit alarmı ve süreli bildirim
+  PrayerAlarmReceiver.kt Alarm gelince bildirimi gösterir, sonraki vakti kurar
   Loc.kt                 Son bilinen konum
   BootReceiver.kt        Açılışta servisi başlatma
 ```
