@@ -12,6 +12,7 @@ Namaz vaktinde gelen ve cevaplanmayan aramalara otomatik SMS gönderen Android u
 - **Herkese** veya **sadece rehberde kayıtlı olanlara** gönderme seçeneği
 - Hangi vakitlerde çalışacağı seçilebilir (Sabah, Öğle, İkindi, Akşam, Yatsı)
 - Namaz süresi, vakitten kaç dk sonra başlayacağı, SMS gecikmesi (3. çalış ≈ 14 sn) ayarlanabilir
+- SMS gönderildikten sonra aramaya ne olacağı seçilebilir: çalmaya devam / sessize al (Rahatsız Etmeyin erişimi gerekir) / reddet (meşgul)
 - Düzenlenebilir mesaj metni, `{dk}` yerine namazın bitmesine kalan dakika yazılır
 - Aynı numaraya tekrar tekrar SMS atmayı önleyen bekleme süresi (varsayılan 30 dk)
 - Namaz vakti girince bildirim çıkar ("Öğle namazı vakti girdi, 13:15'e kadar..."), süre bitince kendiliğinden kalkar, bir sonraki vakitte yeniden çıkar

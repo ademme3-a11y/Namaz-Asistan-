@@ -11,12 +11,14 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.provider.ContactsContract
+import android.telecom.TelecomManager
 import android.telephony.SmsManager
 import android.telephony.TelephonyManager
 import java.time.LocalDateTime
@@ -30,6 +32,7 @@ class CallMonitorService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private var pending: Runnable? = null
     private var lastNumber: String? = null
+    private var savedRinger: Int? = null
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
@@ -48,6 +51,7 @@ class CallMonitorService : Service() {
                 TelephonyManager.EXTRA_STATE_IDLE -> {             // kapandı / reddedildi
                     cancel()
                     lastNumber = null
+                    restoreRinger()
                 }
             }
         }
@@ -105,12 +109,14 @@ class CallMonitorService : Service() {
         val cooldownMs = sp.getInt("cooldown", 30) * 60_000L
         val nowMs = System.currentTimeMillis()
         if (nowMs - sp.getLong(key, 0L) < cooldownMs) {
-            Prefs.log(ctx, "$number'a kısa süre önce SMS atıldı, atlandı")
+            Prefs.log(ctx, "$number'a kısa süre önce SMS atıldı, SMS atlandı")
+            applyAction()   // SMS atlansa da arama için seçilen işlem yapılır
             return
         }
 
         if (checkSelfPermission(Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) {
             Prefs.log(ctx, "SMS izni yok")
+            applyAction()
             return
         }
 
@@ -129,6 +135,52 @@ class CallMonitorService : Service() {
             Prefs.log(ctx, "${PrayerTimes.TR[prayer]} namazı: $number'a SMS gönderildi")
         } catch (e: Exception) {
             Prefs.log(ctx, "SMS gönderilemedi: ${e.javaClass.simpleName}")
+        }
+        applyAction()
+    }
+
+    /** SMS'ten sonra gelen aramaya ayarlardaki işlemi uygular: dokunma / sessize al / reddet. */
+    private fun applyAction() {
+        when (Prefs.sp(this).getString("after", "none")) {
+            "reject" -> {
+                if (checkSelfPermission(Manifest.permission.ANSWER_PHONE_CALLS)
+                    != PackageManager.PERMISSION_GRANTED
+                ) {
+                    Prefs.log(this, "Reddetmek için 'Telefon aramalarını yanıtla' izni gerekli")
+                    return
+                }
+                try {
+                    val ok = getSystemService(TelecomManager::class.java).endCall()
+                    Prefs.log(this, if (ok) "Arama reddedildi (meşgul)" else "Arama reddedilemedi")
+                } catch (e: Exception) {
+                    Prefs.log(this, "Arama reddedilemedi: ${e.javaClass.simpleName}")
+                }
+            }
+            "silent" -> {
+                val nm = getSystemService(NotificationManager::class.java)
+                if (!nm.isNotificationPolicyAccessGranted) {
+                    Prefs.log(this, "Sessize almak için Rahatsız Etmeyin erişimi gerekli")
+                    return
+                }
+                try {
+                    val am = getSystemService(AudioManager::class.java)
+                    if (savedRinger == null) savedRinger = am.ringerMode
+                    am.ringerMode = AudioManager.RINGER_MODE_SILENT
+                    Prefs.log(this, "Arama sessize alındı")
+                } catch (e: Exception) {
+                    Prefs.log(this, "Sessize alınamadı: ${e.javaClass.simpleName}")
+                }
+            }
+        }
+    }
+
+    /** Sessize alınan zil modunu arama bitince eski haline getirir. */
+    private fun restoreRinger() {
+        val prev = savedRinger ?: return
+        savedRinger = null
+        try {
+            getSystemService(AudioManager::class.java).ringerMode = prev
+        } catch (_: Exception) {
         }
     }
 
@@ -196,6 +248,7 @@ class CallMonitorService : Service() {
         handler.removeCallbacksAndMessages(null)
         Prefs.sp(this).edit().putBoolean("svc_up", false).apply()
         Prefs.log(this, "İzleme servisi durdu")
+        restoreRinger()
         try {
             unregisterReceiver(receiver)
         } catch (_: Exception) {

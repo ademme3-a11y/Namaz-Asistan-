@@ -3,6 +3,7 @@ package com.namazasistan
 import android.Manifest
 import android.app.Activity
 import android.app.AlarmManager
+import android.app.NotificationManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -27,6 +28,9 @@ class MainActivity : Activity() {
     private lateinit var swEnabled: Switch
     private lateinit var rbAll: RadioButton
     private lateinit var rbContacts: RadioButton
+    private lateinit var rbNone: RadioButton
+    private lateinit var rbSilent: RadioButton
+    private lateinit var rbReject: RadioButton
     private lateinit var etRing: EditText
     private lateinit var etDuration: EditText
     private lateinit var etOffset: EditText
@@ -103,6 +107,25 @@ class MainActivity : Activity() {
         }
         root.addView(etTemplate)
 
+        label(root, "SMS gönderildikten sonra gelen arama ne olsun?")
+        val gAfter = RadioGroup(this)
+        rbNone = RadioButton(this).apply { text = "Çalmaya devam etsin"; id = 2001 }
+        rbSilent = RadioButton(this).apply {
+            text = "Sessize al (Rahatsız Etmeyin erişimi gerekir)"; id = 2002
+        }
+        rbReject = RadioButton(this).apply {
+            text = "Reddet (arayan meşgul sesi veya sesli mesaj duyar)"; id = 2003
+        }
+        gAfter.addView(rbNone)
+        gAfter.addView(rbSilent)
+        gAfter.addView(rbReject)
+        when (sp.getString("after", "none")) {
+            "silent" -> rbSilent.isChecked = true
+            "reject" -> rbReject.isChecked = true
+            else -> rbNone.isChecked = true
+        }
+        root.addView(gAfter)
+
         root.addView(Button(this).apply {
             text = "1) İzinleri ver"
             setOnClickListener { requestAllPermissions() }
@@ -162,6 +185,7 @@ class MainActivity : Activity() {
             Manifest.permission.READ_CALL_LOG,
             Manifest.permission.SEND_SMS,
             Manifest.permission.READ_CONTACTS,
+            Manifest.permission.ANSWER_PHONE_CALLS,
             Manifest.permission.ACCESS_COARSE_LOCATION
         )
         if (Build.VERSION.SDK_INT >= 33) list.add(Manifest.permission.POST_NOTIFICATIONS)
@@ -177,6 +201,11 @@ class MainActivity : Activity() {
         ed.putInt("ring", etRing.text.toString().toIntOrNull()?.coerceIn(5, 60) ?: 14)
         ed.putInt("cooldown", etCooldown.text.toString().toIntOrNull()?.coerceIn(1, 720) ?: 30)
         ed.putString("template", etTemplate.text.toString().ifBlank { Prefs.DEFAULT_TEMPLATE })
+        ed.putString("after", when {
+            rbReject.isChecked -> "reject"
+            rbSilent.isChecked -> "silent"
+            else -> "none"
+        })
         for ((k, cb) in prayerChecks) ed.putBoolean("p_$k", cb.isChecked)
         ed.apply()
 
@@ -188,6 +217,12 @@ class MainActivity : Activity() {
             ).show()
         } else {
             Toast.makeText(this, "Kaydedildi, asistan kapalı", Toast.LENGTH_SHORT).show()
+        }
+        if (rbSilent.isChecked &&
+            !getSystemService(NotificationManager::class.java).isNotificationPolicyAccessGranted
+        ) {
+            Toast.makeText(this, "Sessize almak için Namaz Asistanı'na Rahatsız Etmeyin erişimi verin", Toast.LENGTH_LONG).show()
+            startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
         }
         // Servis, bildirim ve alarmı yeni ayarlara göre güncelle
         Thread { PrayerScheduler.sync(this) }.start()
@@ -221,6 +256,8 @@ class MainActivity : Activity() {
         sb.append("  Arama kaydı izni: ${yn(granted(Manifest.permission.READ_CALL_LOG))}\n")
         sb.append("  Telefon durumu izni: ${yn(granted(Manifest.permission.READ_PHONE_STATE))}\n")
         sb.append("  Bildirim izni: ${yn(notifOk)}\n")
+        sb.append("  Arama reddetme izni: ${yn(granted(Manifest.permission.ANSWER_PHONE_CALLS))}\n")
+        sb.append("  Rahatsız Etmeyin erişimi: ${yn(getSystemService(NotificationManager::class.java).isNotificationPolicyAccessGranted)}\n")
         sb.append("  Tam zamanlı alarm izni: ${if (exact) "evet" else "yok (gerekmez, saat alarmı kullanılıyor)"}\n")
         sb.append("  Pil kısıtlamasından muaf: ${yn(batteryOk)}\n")
         sb.append("  Sonraki alarm: ${sp.getString("next_alarm", "yok")}\n")
