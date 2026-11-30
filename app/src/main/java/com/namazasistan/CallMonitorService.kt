@@ -39,7 +39,10 @@ class CallMonitorService : Service() {
                 TelephonyManager.EXTRA_STATE_RINGING -> {
                     // Numara bazen ikinci yayında gelir; son bilineni sakla
                     if (!num.isNullOrBlank()) lastNumber = num
-                    if (pending == null) schedule()
+                    if (pending == null) {
+                        Prefs.log(c, "Arama algılandı: ${num ?: "numara henüz yok"}")
+                        schedule()
+                    }
                 }
                 TelephonyManager.EXTRA_STATE_OFFHOOK -> cancel()   // cevaplandı
                 TelephonyManager.EXTRA_STATE_IDLE -> {             // kapandı / reddedildi
@@ -77,7 +80,16 @@ class CallMonitorService : Service() {
             PrayerTimes.fetch(ctx)
         }
         val now = LocalDateTime.now()
-        val (prayer, end) = PrayerTimes.activeWindow(ctx, now) ?: return  // namazda değil
+        val w = PrayerTimes.activeWindow(ctx, now)
+        if (w == null) {
+            Prefs.log(
+                ctx,
+                if (PrayerTimes.cached(ctx) == null) "Namaz vakitleri yok, SMS atılamadı"
+                else "Namaz penceresinde değil, SMS atılmadı"
+            )
+            return
+        }
+        val (prayer, end) = w
 
         if (number.isNullOrBlank()) {
             Prefs.log(ctx, "Numara alınamadı (Arama kaydı izni verildi mi?)")
@@ -152,6 +164,9 @@ class CallMonitorService : Service() {
             startForeground(1, n)
         }
 
+        Prefs.sp(this).edit().putBoolean("svc_up", true).apply()
+        Prefs.log(this, "İzleme servisi başladı")
+
         val filter = IntentFilter(TelephonyManager.ACTION_PHONE_STATE_CHANGED)
         if (Build.VERSION.SDK_INT >= 33) {
             registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
@@ -179,6 +194,8 @@ class CallMonitorService : Service() {
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
+        Prefs.sp(this).edit().putBoolean("svc_up", false).apply()
+        Prefs.log(this, "İzleme servisi durdu")
         try {
             unregisterReceiver(receiver)
         } catch (_: Exception) {

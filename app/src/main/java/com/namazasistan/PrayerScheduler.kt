@@ -39,7 +39,12 @@ object PrayerScheduler {
         val am = ctx.getSystemService(AlarmManager::class.java)
         val ms = at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         val pi = pendingIntent(ctx)
-        if (Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()) {
+        val exact = Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()
+        Prefs.sp(ctx).edit().putString(
+            "next_alarm",
+            "%02d:%02d (%s)".format(at.hour, at.minute, if (exact) "tam zamanlı" else "yaklaşık, izin yok")
+        ).apply()
+        if (exact) {
             am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, ms, pi)
         } else {
             // Tam zamanlı alarm izni yoksa birkaç dakika sapabilen alarm
@@ -98,6 +103,10 @@ object PrayerScheduler {
         val monitoring = wins.any {
             !now.isBefore(it.start.minusMinutes(PRE_MIN)) && now.isBefore(it.end)
         }
+        Prefs.log(
+            ctx,
+            "Kontrol %02d:%02d, izleme %s".format(now.hour, now.minute, if (monitoring) "açık" else "kapalı")
+        )
         if (monitoring) {
             try {
                 ctx.startForegroundService(svc)

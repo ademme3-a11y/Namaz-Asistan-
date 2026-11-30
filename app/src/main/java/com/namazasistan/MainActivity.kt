@@ -4,7 +4,9 @@ import android.Manifest
 import android.app.Activity
 import android.app.AlarmManager
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.PowerManager
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -106,9 +108,18 @@ class MainActivity : Activity() {
             setOnClickListener { requestAllPermissions() }
         })
         root.addView(Button(this).apply {
-            text = "2) Pil kısıtlamasını kaldır (önerilir)"
+            text = "2) Pil kısıtlamasını kaldır (şart)"
             setOnClickListener {
-                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                try {
+                    startActivity(
+                        Intent(
+                            Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                            Uri.parse("package:$packageName")
+                        )
+                    )
+                } catch (e: Exception) {
+                    startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                }
             }
         })
         if (Build.VERSION.SDK_INT >= 31) {
@@ -210,6 +221,21 @@ class MainActivity : Activity() {
         val times = PrayerTimes.cached(this)
         val sb = StringBuilder()
         sb.append("Konum: %.3f, %.3f\n".format(lat, lng))
+        fun yn(b: Boolean) = if (b) "evet" else "HAYIR"
+        fun granted(p: String) = checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
+        val exact = Build.VERSION.SDK_INT < 31 ||
+            getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
+        val batteryOk = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
+        val notifOk = Build.VERSION.SDK_INT < 33 || granted(Manifest.permission.POST_NOTIFICATIONS)
+        sb.append("\nDurum:\n")
+        sb.append("  SMS izni: ${yn(granted(Manifest.permission.SEND_SMS))}\n")
+        sb.append("  Arama kaydı izni: ${yn(granted(Manifest.permission.READ_CALL_LOG))}\n")
+        sb.append("  Telefon durumu izni: ${yn(granted(Manifest.permission.READ_PHONE_STATE))}\n")
+        sb.append("  Bildirim izni: ${yn(notifOk)}\n")
+        sb.append("  Tam zamanlı alarm izni: ${yn(exact)}\n")
+        sb.append("  Pil kısıtlamasından muaf: ${yn(batteryOk)}\n")
+        sb.append("  Sonraki alarm: ${sp.getString("next_alarm", "yok")}\n")
+        sb.append("  İzleme servisi: ${if (sp.getBoolean("svc_up", false)) "çalışıyor" else "kapalı"}\n\n")
         if (times == null) {
             sb.append("Bugünün vakitleri henüz alınmadı (internet gerekir).\n")
         } else {
