@@ -142,7 +142,7 @@ class CallMonitorService : Service() {
         )
         val n = Notification.Builder(this, "izleme")
             .setContentTitle("Namaz Asistanı çalışıyor")
-            .setContentText("Namaz vaktinde cevapsız aramalara SMS gönderilecek")
+            .setContentText("Namaz vakti süresince cevapsız aramalara SMS gönderilecek")
             .setSmallIcon(R.drawable.ic_stat_dome)
             .setOngoing(true)
             .build()
@@ -171,8 +171,6 @@ class CallMonitorService : Service() {
             if (LocalDateTime.now().hour >= 18) {
                 PrayerTimes.fetch(this, date = java.time.LocalDate.now().plusDays(1))
             }
-            PrayerScheduler.showIfActive(this)
-            PrayerScheduler.scheduleNext(this)
         }.start()
         handler.postDelayed({ refreshTimesPeriodically() }, 3 * 60 * 60 * 1000L)
     }

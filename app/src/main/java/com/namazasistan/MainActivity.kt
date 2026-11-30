@@ -2,6 +2,7 @@ package com.namazasistan
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlarmManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -168,20 +169,28 @@ class MainActivity : Activity() {
         for ((k, cb) in prayerChecks) ed.putBoolean("p_$k", cb.isChecked)
         ed.apply()
 
-        val svc = Intent(this, CallMonitorService::class.java)
         if (swEnabled.isChecked) {
-            startForegroundService(svc)
-            Toast.makeText(this, "Kaydedildi, asistan çalışıyor", Toast.LENGTH_SHORT).show()
+            Toast.makeText(
+                this,
+                "Kaydedildi. Asistan her namaz vaktinden ${PrayerScheduler.PRE_MIN} dk önce kendiliğinden başlar, süre bitince kapanır",
+                Toast.LENGTH_LONG
+            ).show()
+            // Arka planda servis başlatabilmek için tam zamanlı alarm izni gerekir
+            if (Build.VERSION.SDK_INT >= 31 &&
+                !getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
+            ) {
+                startActivity(
+                    Intent(
+                        Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                        Uri.parse("package:$packageName")
+                    )
+                )
+            }
         } else {
-            stopService(svc)
             Toast.makeText(this, "Kaydedildi, asistan kapalı", Toast.LENGTH_SHORT).show()
         }
-        // Vakit bildirimi ve alarmı yeni ayarlara göre güncelle
-        Thread {
-            if (swEnabled.isChecked && PrayerTimes.cached(this) == null) PrayerTimes.fetch(this)
-            PrayerScheduler.showIfActive(this)
-            PrayerScheduler.scheduleNext(this)
-        }.start()
+        // Servis, bildirim ve alarmı yeni ayarlara göre güncelle
+        Thread { PrayerScheduler.sync(this) }.start()
         refreshInfo()
     }
 
@@ -190,6 +199,7 @@ class MainActivity : Activity() {
         Thread {
             Loc.update(this)
             PrayerTimes.fetch(this, force = true)
+            PrayerScheduler.sync(this)
             runOnUiThread { refreshInfo() }
         }.start()
     }

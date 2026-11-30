@@ -13,25 +13,32 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 
 /**
- * Namaz vakti girince bildirim gösterir, süre bitince kendiliğinden kaldırır
- * (Notification.setTimeoutAfter) ve bir sonraki vakit için alarm kurar.
+ * Asistanın yaşam döngüsü, saate bakarak (durum tabanlı) yönetilir:
+ *  - Vakitten PRE_MIN dk önce izleme servisi başlar (bildirim çubuğunda görünür),
+ *  - Vakit girince "namaz vakti" bildirimi çıkar,
+ *  - Süre bitince servis durur, bildirimler kalkar.
+ * Her olaydan sonra bir sonraki olay için tek bir alarm kurulur.
  */
 object PrayerScheduler {
+    const val PRE_MIN = 5L
+
     private const val CHANNEL = "vakit"
     private const val NOTIF_ID = 2
     private const val REQ = 7
 
-    private fun pendingIntent(ctx: Context, type: String): PendingIntent {
-        val i = Intent(ctx, PrayerAlarmReceiver::class.java).putExtra("type", type)
+    data class Win(val key: String, val start: LocalDateTime, val end: LocalDateTime)
+
+    private fun pendingIntent(ctx: Context): PendingIntent {
+        val i = Intent(ctx, PrayerAlarmReceiver::class.java)
         return PendingIntent.getBroadcast(
             ctx, REQ, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
     }
 
-    private fun setAlarm(ctx: Context, at: LocalDateTime, type: String) {
+    private fun setAlarm(ctx: Context, at: LocalDateTime) {
         val am = ctx.getSystemService(AlarmManager::class.java)
         val ms = at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        val pi = pendingIntent(ctx, type)
+        val pi = pendingIntent(ctx)
         if (Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()) {
             am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, ms, pi)
         } else {
@@ -40,16 +47,12 @@ object PrayerScheduler {
         }
     }
 
-    /** Bir sonraki vaktin başlangıcına alarm kurar; vakit yoksa gece yarısından sonra yenileme alarmı. */
-    fun scheduleNext(ctx: Context) {
+    /** Bugün ve yarının (önbellekteki) namaz pencereleri. */
+    private fun windows(ctx: Context, now: LocalDateTime): List<Win> {
         val sp = Prefs.sp(ctx)
-        if (!sp.getBoolean("enabled", false)) {
-            cancelAll(ctx)
-            return
-        }
+        val dur = sp.getInt("duration", 25).toLong()
         val off = sp.getInt("offset", 0).toLong()
-        val now = LocalDateTime.now()
-        var next: LocalDateTime? = null
+        val out = mutableListOf<Win>()
         for (day in 0..1) {
             val date = now.toLocalDate().plusDays(day.toLong())
             val times = PrayerTimes.cached(ctx, date) ?: continue
@@ -57,17 +60,64 @@ object PrayerScheduler {
                 if (!sp.getBoolean("p_$k", true)) continue
                 val t = times[k] ?: continue
                 val start = LocalDateTime.of(date, t).plusMinutes(off)
-                if (start.isAfter(now) && (next == null || start.isBefore(next))) next = start
+                out.add(Win(k, start, start.plusMinutes(dur)))
             }
-            if (next != null) break
         }
-        if (next != null) {
-            setAlarm(ctx, next, "start")
+        return out
+    }
+
+    /**
+     * Şu anki saate göre servisi/bildirimi doğru duruma getirir ve sonraki alarmı kurar.
+     * Ağ kullanabilir; ana iş parçacığında çağırmayın.
+     */
+    fun sync(ctx: Context) {
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        val svc = Intent(ctx, CallMonitorService::class.java)
+
+        if (!Prefs.sp(ctx).getBoolean("enabled", false)) {
+            ctx.stopService(svc)
+            nm.cancel(NOTIF_ID)
+            ctx.getSystemService(AlarmManager::class.java).cancel(pendingIntent(ctx))
+            return
+        }
+
+        var now = LocalDateTime.now()
+        if (PrayerTimes.cached(ctx, now.toLocalDate()) == null) {
+            Loc.update(ctx)
+            PrayerTimes.fetch(ctx)
+        }
+        val tomorrow = now.toLocalDate().plusDays(1)
+        if (now.hour >= 18 && PrayerTimes.cached(ctx, tomorrow) == null) {
+            PrayerTimes.fetch(ctx, date = tomorrow)
+        }
+
+        now = LocalDateTime.now()
+        val wins = windows(ctx, now)
+
+        // 1) İzleme servisi: [vakit - PRE_MIN, bitiş) aralığında çalışır
+        val monitoring = wins.any {
+            !now.isBefore(it.start.minusMinutes(PRE_MIN)) && now.isBefore(it.end)
+        }
+        if (monitoring) {
+            try {
+                ctx.startForegroundService(svc)
+            } catch (e: Exception) {
+                Prefs.log(ctx, "Servis başlatılamadı: tam zamanlı alarm iznini verin")
+            }
         } else {
-            // Yarının vakitleri henüz yok: gece 00:10'da vakitleri yenile ve tekrar kur
-            val refreshAt = now.toLocalDate().plusDays(1).atTime(0, 10)
-            setAlarm(ctx, refreshAt, "refresh")
+            ctx.stopService(svc)
         }
+
+        // 2) Vakit bildirimi
+        showIfActive(ctx)
+
+        // 3) Sonraki olay: servis başlangıcı, vakit girişi veya bitiş
+        val next = wins
+            .flatMap { listOf(it.start.minusMinutes(PRE_MIN), it.start, it.end) }
+            .filter { it.isAfter(now) }
+            .minOrNull()
+        // Önümüzdeki vakit yoksa (yarının vakitleri yok) gece 00:10'da yenile
+        setAlarm(ctx, (next ?: tomorrow.atTime(0, 10)).plusSeconds(1))
     }
 
     /** Şu an namaz penceresindeyse bildirimi bitişe kadar gösterir, değilse kaldırır. */
@@ -98,10 +148,5 @@ object PrayerScheduler {
             .setTimeoutAfter(left) // süre bitince sistem bildirimi kendisi kaldırır
             .build()
         nm.notify(NOTIF_ID, n)
-    }
-
-    fun cancelAll(ctx: Context) {
-        ctx.getSystemService(AlarmManager::class.java).cancel(pendingIntent(ctx, "start"))
-        ctx.getSystemService(NotificationManager::class.java).cancel(NOTIF_ID)
     }
 }

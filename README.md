@@ -15,6 +15,7 @@ Namaz vaktinde gelen ve cevaplanmayan aramalara otomatik SMS gönderen Android u
 - Düzenlenebilir mesaj metni, `{dk}` yerine namazın bitmesine kalan dakika yazılır
 - Aynı numaraya tekrar tekrar SMS atmayı önleyen bekleme süresi (varsayılan 30 dk)
 - Namaz vakti girince bildirim çıkar ("Öğle namazı vakti girdi, 13:15'e kadar..."), süre bitince kendiliğinden kalkar, bir sonraki vakitte yeniden çıkar
+- Asistan yalnızca namaz penceresinde çalışır: vakitten 5 dk önce kendiliğinden başlar (bildirim çubuğunda görünür), süre bitince kapanır. Diğer zamanlarda hiçbir şey çalışmaz
 - Uygulama ikonu: yeşil kubbe
 - Telefon yeniden başlayınca otomatik devam eder
 
@@ -38,7 +39,7 @@ Android Studio ile açmak isterseniz klasörü olduğu gibi açıp **Run** demen
 - Arayan numara için `READ_CALL_LOG` izni gerekir. Numara gizliyse SMS atılamaz.
 - SMS ücretleri operatör tarifenize göre yansır.
 - Uygulama Google Play politikaları nedeniyle (SMS ve arama kaydı izinleri) mağazaya uygun değildir; APK olarak kişisel kullanım içindir.
-- Vakit bildirimi tam saatinde çıksın diye uygulamadaki "Tam zamanlı alarm izni" düğmesinden izin verin. Verilmezse bildirim birkaç dakika geç çıkabilir.
+- **Tam zamanlı alarm izni şart (Android 12+)**: asistanın arka planda kendiliğinden başlayabilmesi için uygulamadaki "Tam zamanlı alarm izni" düğmesinden izin verin. Verilmezse servis başlamayabilir.
 - Konum hiç alınamazsa İstanbul varsayılan kullanılır. "Konum ve namaz vakitlerini yenile" düğmesiyle güncelleyin. Şehir değiştirdiğinizde de aynı düğmeyi kullanın.
 - Namaz sırasında çağrıyı kendiniz reddederseniz veya cevaplarsanız SMS gönderilmez.
 
