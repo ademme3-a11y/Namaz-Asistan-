@@ -124,7 +124,7 @@ class MainActivity : Activity() {
         })
         if (Build.VERSION.SDK_INT >= 31) {
             root.addView(Button(this).apply {
-                text = "Tam zamanlı alarm izni (vakit bildirimi tam saatinde çıksın)"
+                text = "Tam zamanlı alarm izni (isteğe bağlı, çoğu telefonda gerekmez)"
                 setOnClickListener {
                     startActivity(
                         Intent(
@@ -186,17 +186,6 @@ class MainActivity : Activity() {
                 "Kaydedildi. Asistan her namaz vaktinden ${PrayerScheduler.PRE_MIN} dk önce kendiliğinden başlar, süre bitince kapanır",
                 Toast.LENGTH_LONG
             ).show()
-            // Arka planda servis başlatabilmek için tam zamanlı alarm izni gerekir
-            if (Build.VERSION.SDK_INT >= 31 &&
-                !getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
-            ) {
-                startActivity(
-                    Intent(
-                        Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
-                        Uri.parse("package:$packageName")
-                    )
-                )
-            }
         } else {
             Toast.makeText(this, "Kaydedildi, asistan kapalı", Toast.LENGTH_SHORT).show()
         }
@@ -232,7 +221,7 @@ class MainActivity : Activity() {
         sb.append("  Arama kaydı izni: ${yn(granted(Manifest.permission.READ_CALL_LOG))}\n")
         sb.append("  Telefon durumu izni: ${yn(granted(Manifest.permission.READ_PHONE_STATE))}\n")
         sb.append("  Bildirim izni: ${yn(notifOk)}\n")
-        sb.append("  Tam zamanlı alarm izni: ${yn(exact)}\n")
+        sb.append("  Tam zamanlı alarm izni: ${if (exact) "evet" else "yok (gerekmez, saat alarmı kullanılıyor)"}\n")
         sb.append("  Pil kısıtlamasından muaf: ${yn(batteryOk)}\n")
         sb.append("  Sonraki alarm: ${sp.getString("next_alarm", "yok")}\n")
         sb.append("  İzleme servisi: ${if (sp.getBoolean("svc_up", false)) "çalışıyor" else "kapalı"}\n\n")

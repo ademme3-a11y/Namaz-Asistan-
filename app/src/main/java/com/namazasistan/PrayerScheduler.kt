@@ -42,13 +42,17 @@ object PrayerScheduler {
         val exact = Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()
         Prefs.sp(ctx).edit().putString(
             "next_alarm",
-            "%02d:%02d (%s)".format(at.hour, at.minute, if (exact) "tam zamanlı" else "yaklaşık, izin yok")
+            "%02d:%02d (%s)".format(at.hour, at.minute, if (exact) "tam zamanlı" else "saat alarmı")
         ).apply()
         if (exact) {
             am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, ms, pi)
         } else {
-            // Tam zamanlı alarm izni yoksa birkaç dakika sapabilen alarm
-            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, ms, pi)
+            // İzin gerekmez: saat alarmı olarak kurulur (tam zamanında çalışır, arka planda
+            // servis başlatmaya izin verilir; durum çubuğunda küçük bir saat simgesi görünür)
+            val show = PendingIntent.getActivity(
+                ctx, 0, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
+            )
+            am.setAlarmClock(AlarmManager.AlarmClockInfo(ms, show), pi)
         }
     }
 
@@ -111,7 +115,7 @@ object PrayerScheduler {
             try {
                 ctx.startForegroundService(svc)
             } catch (e: Exception) {
-                Prefs.log(ctx, "Servis başlatılamadı: tam zamanlı alarm iznini verin")
+                Prefs.log(ctx, "Servis başlatılamadı: pil kısıtlamasını kaldırın")
             }
         } else {
             ctx.stopService(svc)

@@ -39,7 +39,7 @@ Android Studio ile açmak isterseniz klasörü olduğu gibi açıp **Run** demen
 - Arayan numara için `READ_CALL_LOG` izni gerekir. Numara gizliyse SMS atılamaz.
 - SMS ücretleri operatör tarifenize göre yansır.
 - Uygulama Google Play politikaları nedeniyle (SMS ve arama kaydı izinleri) mağazaya uygun değildir; APK olarak kişisel kullanım içindir.
-- **Tam zamanlı alarm izni şart (Android 12+)**: asistanın arka planda kendiliğinden başlayabilmesi için uygulamadaki "Tam zamanlı alarm izni" düğmesinden izin verin. Verilmezse servis başlamayabilir.
+- Asistanı zamanında başlatmak için izin gerektirmeyen "saat alarmı" kullanılır; bu yüzden durum çubuğunda küçük bir saat simgesi görünebilir. Pil kısıtlamasını kaldırmanız önerilir.
 - Konum hiç alınamazsa İstanbul varsayılan kullanılır. "Konum ve namaz vakitlerini yenile" düğmesiyle güncelleyin. Şehir değiştirdiğinizde de aynı düğmeyi kullanın.
 - Namaz sırasında çağrıyı kendiniz reddederseniz veya cevaplarsanız SMS gönderilmez.
 
