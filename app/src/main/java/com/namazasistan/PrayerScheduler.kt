@@ -96,17 +96,34 @@ object PrayerScheduler {
             return
         }
 
-        var now = LocalDateTime.now()
-        if (PrayerTimes.cached(ctx, now.toLocalDate()) == null) {
-            Loc.update(ctx)
-            PrayerTimes.fetch(ctx)
-        }
-        val tomorrow = now.toLocalDate().plusDays(1)
-        if (now.hour >= 18 && PrayerTimes.cached(ctx, tomorrow) == null) {
-            PrayerTimes.fetch(ctx, date = tomorrow)
-        }
+        // Önce eldeki (önbellekteki) vakitlerle işi yap ve sonraki alarmı kur: ağ yavaş/yok olsa
+        // ya da işlem erken sonlandırılsa bile alarm zinciri kopmaz.
+        applyState(ctx)
 
-        now = LocalDateTime.now()
+        // Sonra eksik vakitleri (bugün/yarın) internetten tamamla; yeni veri geldiyse durumu yenile.
+        if (prefetch(ctx)) applyState(ctx)
+    }
+
+    /** Eksik bugün/yarın vakitlerini çeker. Yeni veri geldiyse true. Ağ kullanır. */
+    private fun prefetch(ctx: Context): Boolean {
+        var got = false
+        val today = LocalDateTime.now().toLocalDate()
+        if (PrayerTimes.cached(ctx, today) == null) {
+            Loc.update(ctx)
+            if (PrayerTimes.fetch(ctx) != null) got = true
+        }
+        val tomorrow = today.plusDays(1)
+        if (PrayerTimes.cached(ctx, tomorrow) == null) {
+            if (PrayerTimes.fetch(ctx, date = tomorrow) != null) got = true
+        }
+        return got
+    }
+
+    /** Ağsız: saate bakıp ziller, servis, bildirim ve sonraki alarmı ayarlar. */
+    private fun applyState(ctx: Context) {
+        val svc = Intent(ctx, CallMonitorService::class.java)
+        val now = LocalDateTime.now()
+        val tomorrow = now.toLocalDate().plusDays(1)
         val wins = windows(ctx, now)
 
         // 0) Namaz penceresinde zil sessiz, bitince eski haline
@@ -138,8 +155,9 @@ object PrayerScheduler {
             .flatMap { listOf(it.start.minusMinutes(PRE_MIN), it.start, it.end) }
             .filter { it.isAfter(now) }
             .minOrNull()
-        // Önümüzdeki vakit yoksa (yarının vakitleri yok) gece 00:10'da yenile
-        setAlarm(ctx, (next ?: tomorrow.atTime(0, 10)).plusSeconds(1))
+        // Önümüzdeki vakit yoksa (yarının vakitleri yok) 30 dk sonra tekrar dene, gece yarısını da geçme
+        val fallback = minOf(now.plusMinutes(30), tomorrow.atTime(0, 10))
+        setAlarm(ctx, (next ?: fallback).plusSeconds(1))
     }
 
     /**

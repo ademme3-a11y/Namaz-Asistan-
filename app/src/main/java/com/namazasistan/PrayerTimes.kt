@@ -49,8 +49,8 @@ object PrayerTimes {
         val url = URL("https://api.aladhan.com/v1/timings/$day?latitude=$lat&longitude=$lng&method=13")
         return try {
             val conn = url.openConnection() as HttpURLConnection
-            conn.connectTimeout = 10_000
-            conn.readTimeout = 10_000
+            conn.connectTimeout = 6_000
+            conn.readTimeout = 6_000
             val body = conn.inputStream.bufferedReader().use { it.readText() }
             conn.disconnect()
             val timings = JSONObject(body).getJSONObject("data").getJSONObject("timings")
