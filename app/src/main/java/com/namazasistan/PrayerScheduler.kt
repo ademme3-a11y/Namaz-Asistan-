@@ -7,8 +7,12 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
 import android.media.AudioManager
 import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import java.time.Duration
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -156,6 +160,7 @@ object PrayerScheduler {
                         return
                     }
                     sp.edit().putInt("saved_ringer", am.ringerMode).apply()
+                    buzzOnce(ctx)   // sessize geçmeden önce tek titreşim (sessizde bastırılmasın diye önce)
                     am.ringerMode = AudioManager.RINGER_MODE_SILENT
                     Prefs.log(ctx, "Namaz süresince telefon sessize alındı")
                 } else if (am.ringerMode != AudioManager.RINGER_MODE_SILENT && nm.isNotificationPolicyAccessGranted) {
@@ -170,6 +175,25 @@ object PrayerScheduler {
             }
         } catch (e: Exception) {
             Prefs.log(ctx, "Zil modu değiştirilemedi: ${e.javaClass.simpleName}")
+        }
+    }
+
+    /** Sessize geçerken kullanıcıyı haberdar etmek için tek, kısa titreşim. */
+    @Suppress("DEPRECATION")
+    private fun buzzOnce(ctx: Context) {
+        try {
+            val v: Vibrator = if (Build.VERSION.SDK_INT >= 31)
+                ctx.getSystemService(VibratorManager::class.java).defaultVibrator
+            else
+                ctx.getSystemService(Vibrator::class.java)
+            if (!v.hasVibrator()) return
+            val attrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ALARM)   // sessiz/titreşim modundan etkilenmesin
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+            v.vibrate(VibrationEffect.createOneShot(500, VibrationEffect.DEFAULT_AMPLITUDE), attrs)
+            Thread.sleep(550)   // titreşim bitmeden zil modu değişmesin
+        } catch (_: Exception) {
         }
     }
 
