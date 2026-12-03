@@ -31,6 +31,7 @@ class MainActivity : Activity() {
     private lateinit var rbNone: RadioButton
     private lateinit var rbSilent: RadioButton
     private lateinit var rbReject: RadioButton
+    private lateinit var cbSilentWindow: CheckBox
     private lateinit var etRing: EditText
     private lateinit var etDuration: EditText
     private lateinit var etOffset: EditText
@@ -126,6 +127,12 @@ class MainActivity : Activity() {
         }
         root.addView(gAfter)
 
+        cbSilentWindow = CheckBox(this).apply {
+            text = "Namaz süresince telefonu sessize al, süre bitince sesi eski haline getir (Rahatsız Etmeyin erişimi gerekir)"
+            isChecked = sp.getBoolean("silent_window", false)
+        }
+        root.addView(cbSilentWindow)
+
         root.addView(Button(this).apply {
             text = "1) İzinleri ver"
             setOnClickListener { requestAllPermissions() }
@@ -201,6 +208,7 @@ class MainActivity : Activity() {
         ed.putInt("ring", etRing.text.toString().toIntOrNull()?.coerceIn(5, 60) ?: 14)
         ed.putInt("cooldown", etCooldown.text.toString().toIntOrNull()?.coerceIn(1, 720) ?: 30)
         ed.putString("template", etTemplate.text.toString().ifBlank { Prefs.DEFAULT_TEMPLATE })
+        ed.putBoolean("silent_window", cbSilentWindow.isChecked)
         ed.putString("after", when {
             rbReject.isChecked -> "reject"
             rbSilent.isChecked -> "silent"
@@ -218,7 +226,7 @@ class MainActivity : Activity() {
         } else {
             Toast.makeText(this, "Kaydedildi, asistan kapalı", Toast.LENGTH_SHORT).show()
         }
-        if (rbSilent.isChecked &&
+        if ((rbSilent.isChecked || cbSilentWindow.isChecked) &&
             !getSystemService(NotificationManager::class.java).isNotificationPolicyAccessGranted
         ) {
             Toast.makeText(this, "Sessize almak için Namaz Asistanı'na Rahatsız Etmeyin erişimi verin", Toast.LENGTH_LONG).show()

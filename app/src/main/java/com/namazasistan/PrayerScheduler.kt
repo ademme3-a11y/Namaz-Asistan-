@@ -7,6 +7,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.media.AudioManager
 import android.os.Build
 import java.time.Duration
 import java.time.LocalDateTime
@@ -85,6 +86,7 @@ object PrayerScheduler {
 
         if (!Prefs.sp(ctx).getBoolean("enabled", false)) {
             ctx.stopService(svc)
+            applyRinger(ctx, false)
             nm.cancel(NOTIF_ID)
             ctx.getSystemService(AlarmManager::class.java).cancel(pendingIntent(ctx))
             return
@@ -102,6 +104,9 @@ object PrayerScheduler {
 
         now = LocalDateTime.now()
         val wins = windows(ctx, now)
+
+        // 0) Namaz penceresinde zil sessiz, bitince eski haline
+        applyRinger(ctx, PrayerTimes.activeWindow(ctx, now) != null)
 
         // 1) İzleme servisi: [vakit - PRE_MIN, bitiş) aralığında çalışır
         val monitoring = wins.any {
@@ -131,6 +136,41 @@ object PrayerScheduler {
             .minOrNull()
         // Önümüzdeki vakit yoksa (yarının vakitleri yok) gece 00:10'da yenile
         setAlarm(ctx, (next ?: tomorrow.atTime(0, 10)).plusSeconds(1))
+    }
+
+    /**
+     * "Namaz süresince sessize al" açıksa: pencere içinde zil modunu sessize alır (önceki modu saklar),
+     * pencere bitince saklanan moda döner. Kullanıcı pencere içinde modu kendisi değiştirdiyse dokunmaz.
+     */
+    private fun applyRinger(ctx: Context, inWindow: Boolean) {
+        val sp = Prefs.sp(ctx)
+        val want = inWindow && sp.getBoolean("silent_window", false)
+        val saved = sp.getInt("saved_ringer", -1)
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        val am = ctx.getSystemService(AudioManager::class.java)
+        try {
+            if (want) {
+                if (saved == -1) {
+                    if (!nm.isNotificationPolicyAccessGranted) {
+                        Prefs.log(ctx, "Sessiz mod için Rahatsız Etmeyin erişimi gerekli")
+                        return
+                    }
+                    sp.edit().putInt("saved_ringer", am.ringerMode).apply()
+                    am.ringerMode = AudioManager.RINGER_MODE_SILENT
+                    Prefs.log(ctx, "Namaz süresince telefon sessize alındı")
+                } else if (am.ringerMode != AudioManager.RINGER_MODE_SILENT && nm.isNotificationPolicyAccessGranted) {
+                    am.ringerMode = AudioManager.RINGER_MODE_SILENT   // bir şey sesi açtıysa tekrar kıs
+                }
+            } else if (saved != -1) {
+                sp.edit().remove("saved_ringer").apply()
+                if (am.ringerMode == AudioManager.RINGER_MODE_SILENT) {
+                    am.ringerMode = saved
+                    Prefs.log(ctx, "Namaz süresi bitti, zil sesi eski haline getirildi")
+                }
+            }
+        } catch (e: Exception) {
+            Prefs.log(ctx, "Zil modu değiştirilemedi: ${e.javaClass.simpleName}")
+        }
     }
 
     /** Şu an namaz penceresindeyse bildirimi bitişe kadar gösterir, değilse kaldırır. */
